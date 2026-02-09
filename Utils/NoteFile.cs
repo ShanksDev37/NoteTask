@@ -1,0 +1,12 @@
+﻿using System;
+
+namespace NoteTask.Utils
+{
+    public class NoteFile
+    {
+        public string? FileTitle { get; set; }
+        public DateTime DateCreated { get; set; }
+        public Helpers.Category Category { get; set; }
+        public string? FileContent { get; set; }
+    }
+}

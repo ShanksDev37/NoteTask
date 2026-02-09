@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "NoteTask (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "NoteTask (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
