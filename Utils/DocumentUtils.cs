@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Windows.Storage;
@@ -45,6 +47,7 @@ namespace NoteTask.Utils
             if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(content))
                 return;
 
+            var hash = GetHash(content);
             var saveFile = await FindNoteFile($"{title}.json", saveLocation);
 
             if (file == null)
@@ -53,13 +56,15 @@ namespace NoteTask.Utils
                 {
                     FileTitle = title,
                     DateCreated = DateTime.Now,
-                    FileContent = content
+                    FileContent = content,
+                    FileHash = hash
                 };
             }
             else
             {
                 file.FileTitle = title;
                 file.FileContent = content;
+                file.FileHash = hash;
             }
 
             if (file.FileTitle != title || saveFile == null)
@@ -221,6 +226,17 @@ namespace NoteTask.Utils
             }
 
             return entry;
+        }
+
+        public static string GetHash(string entry)
+        {
+            if (string.IsNullOrEmpty(entry))
+                return string.Empty;
+
+            var inputBytes = Encoding.UTF8.GetBytes(entry);
+            var hashBytes = SHA256.HashData(inputBytes);
+
+            return Convert.ToHexString(hashBytes);
         }
     }
 }

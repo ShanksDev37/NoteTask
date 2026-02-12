@@ -103,6 +103,7 @@
                                     Grid.Column="0">
                             <TextBlock x:Name="DateCreated" Text="YYYY/MM/DD" FontSize="10" Foreground="Gray" Margin="0,0,5,0"/>
                             <TextBlock x:Name="CachedHash" Text="####" FontSize="10" Foreground="Gray" Margin="0, 0, 5, 0"/>
+                            <TextBlock x:Name="DetectedHash" Text="####" FontSize="10" Foreground="Gray" Margin="0, 0, 5, 0"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

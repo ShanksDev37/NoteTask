@@ -15,6 +15,9 @@ namespace NoteTask
     /// </summary>
     public sealed partial class NotePage : Page, INotifyPropertyChanged
     {
+        // Default indent amount used when toggling bulleted lists.
+        private const float indentAmount = 24.0f;
+
         // Tracks whether the currently displayed editor content differs from the last saved content.
         private bool _isDirty = false;
 
@@ -61,19 +64,14 @@ namespace NoteTask
         public event PropertyChangedEventHandler? PropertyChanged;
 
         // App local folder where note JSON files are stored and enumerated.
-        private StorageFolder storageFolder = ApplicationData.Current.LocalFolder;
+        private readonly StorageFolder storageFolder = ApplicationData.Current.LocalFolder;
 
         // The NoteFile model currently loaded into the editor (null when creating a new note).
         private NoteFile? NoteFile = null;
 
-        // Cached hash of the cleaned plain-text editor content used to detect changes.
-        private Int32 cachedText;
-
         // Flag used to ignore the first TextChanged event that occurs while programmatically loading content.
         private bool isLoading = false;
-
-        // Default indent amount used when toggling bulleted lists.
-        private float indentAmount = 24.0f;
+        private bool forceDirty = false;
 
         /// <summary>
         /// Initializes the page and hooks the Loaded event to refresh the notes list when visible.
@@ -199,7 +197,8 @@ namespace NoteTask
                 format.SetIndents(-indentAmount / 2, indentAmount, 0.0f);
             }
 
-            GetIsDirty(true);
+            forceDirty = true;
+            GetIsDirty();
         }
 
         /// <summary>
@@ -217,7 +216,8 @@ namespace NoteTask
                 format.Strikethrough = Microsoft.UI.Text.FormatEffect.On;
             }
 
-            GetIsDirty(true);
+            forceDirty = true;
+            GetIsDirty();
         }
 
         /// <summary>
@@ -226,7 +226,9 @@ namespace NoteTask
         private void FormatHeader1_Click(object sender, RoutedEventArgs e)
         {
             ApplyHeadingStyle(15.0f, Microsoft.UI.Text.FontWeights.Bold, 12.0f);
-            GetIsDirty(true);
+
+            forceDirty = true;
+            GetIsDirty();
         }
 
         /// <summary>
@@ -235,7 +237,9 @@ namespace NoteTask
         private void FormatHeader2_Click(object sender, RoutedEventArgs e)
         {
             ApplyHeadingStyle(13.0f, Microsoft.UI.Text.FontWeights.Bold, 8.0f);
-            GetIsDirty(true);
+
+            forceDirty = true;
+            GetIsDirty();
         }
 
         /// <summary>
@@ -244,7 +248,9 @@ namespace NoteTask
         private void FormatBody_Click(object sender, RoutedEventArgs e)
         {
             ApplyHeadingStyle(11.0f, Microsoft.UI.Text.FontWeights.Normal, 0.0f);
-            GetIsDirty(true);
+
+            forceDirty = true;
+            GetIsDirty();
         }
 
         /// <summary>
@@ -253,7 +259,9 @@ namespace NoteTask
         private void ClearFormat_Click(object sender, RoutedEventArgs e)
         {
             ClearFormatting(11.0f, Microsoft.UI.Text.FontWeights.Normal, 0.0f);
-            GetIsDirty(true);
+
+            forceDirty = true;
+            GetIsDirty();
         }
 
         #region Helper Utilities
@@ -298,6 +306,7 @@ namespace NoteTask
             await DocumentUtils.SaveNoteFile(FileTitle.Text, content, storageFolder, NoteFile);
 
             IsDirty = false;
+            forceDirty = false;
             IsEditingExistingNote = true;
 
             RepaintAppElements();
@@ -322,8 +331,12 @@ namespace NoteTask
             var content = NoteFile.FileContent;
             NoteEditor.Document.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, content);
 
-            GetTextCache();
-            CachedHash.Text = $"Hash: {cachedText.ToString()}";
+            var hash = NoteFile.FileHash;
+
+            if (string.IsNullOrEmpty(hash) == false)
+            {
+                CachedHash.Text = $"Hash: {NoteFile.FileHash}";
+            }
 
             GetIsDirty();
         }
@@ -335,17 +348,19 @@ namespace NoteTask
         /// </summary>
         private bool GetTextCache()
         {
-            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.None, out var content);
+            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var content);
             if (string.IsNullOrEmpty(content))
                 return false;
 
-            content = DocumentUtils.CleanText(content);
-            var hash = content.GetHashCode();
+            var context = DocumentUtils.CleanText(content);
+            var hash = DocumentUtils.GetHash(context);
+            if (string.IsNullOrEmpty(hash))
+                return false;
 
-            if (cachedText == hash)
+            DetectedHash.Text = $"Detected Hash: {hash}";
+
+            if (NoteFile?.FileHash == hash)
                 return true;
-
-            cachedText = hash;
 
             return false;
         }
@@ -359,8 +374,6 @@ namespace NoteTask
             NoteFile = null;
             NoteList.SelectedItem = null;
 
-            cachedText = 0;
-
             NoteEditor.TextDocument.SetText(Microsoft.UI.Text.TextSetOptions.None, string.Empty);
             FileTitle.Text = string.Empty;
 
@@ -372,28 +385,23 @@ namespace NoteTask
         /// Determines whether the editor content differs from the last saved content and updates IsDirty.
         /// Respects the isLoading flag to avoid treating programmatic SetText as user edits.
         /// </summary>
-        private void GetIsDirty(bool overrideValue = false)
+        private void GetIsDirty()
         {
-            if (isLoading)
-            {
-                // Ignore the first TextChanged raised while loading content programmatically.
-                isLoading = false;
-                return;
-            }
-
-            if (overrideValue)
+            if (forceDirty)
             {
                 IsDirty = true;
                 return;
             }
 
-            if (NoteFile == null || string.IsNullOrEmpty(NoteFile.FileContent))
+            if (isLoading)
             {
+                // Ignore the first TextChanged raised while loading content programmatically.
+                isLoading = false;
                 IsDirty = false;
                 return;
             }
 
-            if (GetTextCache())
+            if (NoteFile == null || string.IsNullOrEmpty(NoteFile.FileContent) || GetTextCache())
             {
                 IsDirty = false;
                 return;
@@ -456,8 +464,6 @@ namespace NoteTask
 
             PropertyChanged.Invoke(this, new PropertyChangedEventArgs(name));
         }
-
-
         #endregion
     }
 }
