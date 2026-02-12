@@ -6,7 +6,7 @@ namespace NoteTask.Utils
     {
         public string? FileTitle { get; set; }
         public DateTime DateCreated { get; set; }
-        public Helpers.Category Category { get; set; }
+        public EnumHelpers.Category Category { get; set; }
         public string? FileContent { get; set; }
     }
 }

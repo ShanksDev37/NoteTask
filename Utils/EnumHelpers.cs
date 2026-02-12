@@ -1,11 +1,11 @@
 ﻿namespace NoteTask.Utils
 {
-    public static class Helpers
+    public static class EnumHelpers
     {
         public enum Category
         {
-            Tasks,
-            Notes
+            Note,
+            Task
         }
     }
 }
