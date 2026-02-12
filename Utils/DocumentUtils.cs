@@ -45,7 +45,7 @@ namespace NoteTask.Utils
             if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(content))
                 return;
 
-            var saveFile = await FindNoteFile(title, saveLocation);
+            var saveFile = await FindNoteFile($"{title}.json", saveLocation);
 
             if (file == null)
             {

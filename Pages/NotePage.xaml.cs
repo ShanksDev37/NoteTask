@@ -294,9 +294,8 @@ namespace NoteTask
         {
             NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var content);
             content = DocumentUtils.CleanText(content);
-            var title = $"{FileTitle.Text}.json";
 
-            await DocumentUtils.SaveNoteFile(title, content, storageFolder, NoteFile);
+            await DocumentUtils.SaveNoteFile(FileTitle.Text, content, storageFolder, NoteFile);
 
             IsDirty = false;
             IsEditingExistingNote = true;
