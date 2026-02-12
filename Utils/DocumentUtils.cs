@@ -69,7 +69,7 @@ namespace NoteTask.Utils
 
             if (file.FileTitle != title || saveFile == null)
             {
-                saveFile = await saveLocation.CreateFileAsync(title,
+                saveFile = await saveLocation.CreateFileAsync($"{title}.json",
                                  CreationCollisionOption.ReplaceExisting);
             }
 
