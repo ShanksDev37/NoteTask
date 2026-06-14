@@ -2,32 +2,27 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using NoteTask.Utils;
 using System;
-using System.Text.Json;
-using System.Threading.Tasks;
-using Windows.Storage;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Linq;
-using Microsoft.UI.Windowing;
+using Windows.Storage;
 
 namespace NoteTask
 {
     /// <summary>
-    /// Hosts the note editor UI and manages loading, saving and deleting notes.
+    /// Page that hosts the note editor UI and coordinates loading, saving, and deleting notes.
+    /// Notes are stored as JSON files in the app's local folder and edited with an RTF-capable RichEditBox.
+    /// The page exposes bindable properties to reflect editor state (unsaved changes and whether the note is an existing file).
     /// </summary>
-    /// <remarks>
-    /// Notes are serialized as JSON and stored in the application's local folder.
-    /// The page exposes a title TextBox, a RichEditBox for RTF content and a ListBox
-    /// showing saved files. UI state (dirty/editing) is exposed via properties used
-    /// for bindings.
-    /// </remarks>
     public sealed partial class NotePage : Page, INotifyPropertyChanged
     {
-        // Backing field indicating the editor contains unsaved changes.
+        // Default indent amount used when toggling bulleted lists.
+        private const float indentAmount = 24.0f;
+
+        // Tracks whether the currently displayed editor content differs from the last saved content.
         private bool _isDirty = false;
 
         /// <summary>
-        /// True when the current editor content differs from the last saved content.
+        /// True when the editor content has unsaved changes relative to the persisted note.
         /// Bound to UI to show unsaved state.
         /// </summary>
         public bool IsDirty
@@ -43,12 +38,12 @@ namespace NoteTask
             }
         }
 
-        // Backing field indicating an existing note file is loaded into the editor.
+        // Tracks whether the editor currently represents a note that was loaded from disk.
         private bool _isEditingExistingNote = false;
 
         /// <summary>
-        /// True when the editor is displaying a note that was loaded from disk.
-        /// Used to toggle UI elements that are only relevant for existing notes.
+        /// True when the editor is displaying a note that was loaded from a file.
+        /// Used to show or hide UI elements that only apply to existing notes.
         /// </summary>
         public bool IsEditingExistingNote
         {
@@ -68,20 +63,18 @@ namespace NoteTask
         /// </summary>
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        // Application storage folder where note files are read/written.
-        private StorageFolder storageFolder = ApplicationData.Current.LocalFolder;
+        // App local folder where note JSON files are stored and enumerated.
+        private readonly StorageFolder storageFolder = ApplicationData.Current.LocalFolder;
 
-        // The deserialized NoteFile model currently displayed in the editor.
+        // The NoteFile model currently loaded into the editor (null when creating a new note).
         private NoteFile? NoteFile = null;
 
-        // Cached plain-text editor content used to detect changes (IsDirty).
-        private string cachedText = string.Empty;
-
-        // Internal flag used to suppress change detection while programmatically loading content.
+        // Flag used to ignore the first TextChanged event that occurs while programmatically loading content.
         private bool isLoading = false;
+        private bool forceDirty = false;
 
         /// <summary>
-        /// Creates the page and attaches a Loaded handler to refresh the file list.
+        /// Initializes the page and hooks the Loaded event to refresh the notes list when visible.
         /// </summary>
         public NotePage()
         {
@@ -90,27 +83,25 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// Page Loaded event handler. Refreshes the saved notes list when the page becomes visible.
+        /// Invoked when the page is loaded/visible; refreshes the list of saved notes from disk.
         /// </summary>
-        /// <param name="sender">The page instance.</param>
-        /// <param name="e">Event arguments.</param>
         private async void NotePage_Loaded(object sender, RoutedEventArgs e)
         {
             RefreshTasksList();
         }
 
         /// <summary>
-        /// Save button click handler. Serializes the current note and writes it to "{title}.json".
-        /// No-op when the title is empty.
+        /// Handler for the Save button. Persists the current editor contents to "{title}.json".
+        /// If the title is empty DocumentUtils.SaveNoteFile will determine behavior.
         /// </summary>
-        /// <remarks>Async void because it's an event handler.</remarks>
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             SaveEntry();
         }
 
         /// <summary>
-        /// New button click handler. Saves the current note (if any) and clears the editor for a new note.
+        /// Handler for the New button. If there are unsaved changes the current note is saved,
+        /// then the editor is cleared to create a new note.
         /// </summary>
         private async void NewButton_Click(object sender, RoutedEventArgs e)
         {
@@ -123,26 +114,27 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// Delete button click handler. Deletes the currently associated file from disk,
-        /// clears the editor state and refreshes the file list.
+        /// Handler for the Delete button. Deletes the selected file from the list if present,
+        /// otherwise attempts to locate and delete the file matching the current title.
+        /// After deletion the editor is cleared and the file list refreshed.
         /// </summary>
         private async void DeleteButton_Click(object sender, RoutedEventArgs e)
         {
             var selectedItem = NoteList.SelectedItem;
             if (selectedItem != null)
             {
-                await DeleteEntry((StorageFile)selectedItem);
+                await DocumentUtils.DeleteFile((StorageFile)selectedItem);
             }
             else
             {
                 if (NoteFile == null || string.IsNullOrEmpty(NoteFile.FileTitle))
                     return;
 
-                var foundFile = await FindFile(NoteFile.FileTitle);
+                var foundFile = await DocumentUtils.FindNoteFile(FileTitle.Text, storageFolder);
                 if (foundFile == null)
                     return;
 
-                await DeleteEntry(foundFile);
+                await DocumentUtils.DeleteFile(foundFile);
             }
 
             ClearDocument();
@@ -150,8 +142,8 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// SelectionChanged handler for the notes ListBox.
-        /// Loads the selected file into the editor and updates page state.
+        /// SelectionChanged handler for the notes ListBox. Loads the selected file's contents
+        /// into the editor and updates internal state to reflect that the editor matches disk.
         /// </summary>
         private async void Task_Selected(object sender, SelectionChangedEventArgs e)
         {
@@ -165,12 +157,14 @@ namespace NoteTask
             if (selection == null)
                 return;
 
-            NoteFile = await LoadEntry(selection);
+            NoteFile = await DocumentUtils.LoadNoteFile(selection);
             if (NoteFile == null)
                 return;
 
-            // Set state after loading to reflect that the editor matches saved content.
+            // After loading we consider the editor to match saved content.
             IsDirty = false;
+
+            // suppress the immediate TextChanged event caused by SetText
             isLoading = true;
             IsEditingExistingNote = true;
 
@@ -178,18 +172,102 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// RichEditBox TextChanged handler used to update IsDirty.
+        /// TextChanged handler for the RichEditBox. Updates the IsDirty property based on current text.
         /// </summary>
         private void NoteEditor_TextChanged(object sender, RoutedEventArgs e)
         {
-            CheckIsDirty();
+            GetIsDirty();
+        }
+
+        /// <summary>
+        /// Toggles a bulleted list on the current paragraph selection and updates indents.
+        /// Marks the document as changed.
+        /// </summary>
+        private void ToggleBullets_Click(object sender, RoutedEventArgs e)
+        {
+            var format = NoteEditor.Document.Selection.ParagraphFormat;
+            if (format.ListType == Microsoft.UI.Text.MarkerType.Bullet)
+            {
+                format.ListType = Microsoft.UI.Text.MarkerType.None;
+                format.SetIndents(0.0f, 0.0f, 0.0f);
+            }
+            else
+            {
+                format.ListType = Microsoft.UI.Text.MarkerType.Bullet;
+                format.SetIndents(-indentAmount / 2, indentAmount, 0.0f);
+            }
+
+            forceDirty = true;
+            GetIsDirty();
+        }
+
+        /// <summary>
+        /// Toggles strikethrough on the current character selection and marks the document changed.
+        /// </summary>
+        private void ToggleStrikethrough_Click(object sender, RoutedEventArgs e)
+        {
+            var format = NoteEditor.Document.Selection.CharacterFormat;
+            if (format.Strikethrough == Microsoft.UI.Text.FormatEffect.On)
+            {
+                format.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+            }
+            else
+            {
+                format.Strikethrough = Microsoft.UI.Text.FormatEffect.On;
+            }
+
+            forceDirty = true;
+            GetIsDirty();
+        }
+
+        /// <summary>
+        /// Apply heading 1 styling to the current selection and mark document as dirty.
+        /// </summary>
+        private void FormatHeader1_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyHeadingStyle(15.0f, Microsoft.UI.Text.FontWeights.Bold, 12.0f);
+
+            forceDirty = true;
+            GetIsDirty();
+        }
+
+        /// <summary>
+        /// Apply heading 2 styling to the current selection and mark document as dirty.
+        /// </summary>
+        private void FormatHeader2_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyHeadingStyle(13.0f, Microsoft.UI.Text.FontWeights.Bold, 8.0f);
+
+            forceDirty = true;
+            GetIsDirty();
+        }
+
+        /// <summary>
+        /// Apply body text styling to the current selection and mark document as dirty.
+        /// </summary>
+        private void FormatBody_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyHeadingStyle(11.0f, Microsoft.UI.Text.FontWeights.Normal, 0.0f);
+
+            forceDirty = true;
+            GetIsDirty();
+        }
+
+        /// <summary>
+        /// Clears character and paragraph formatting for the current selection and marks document as dirty.
+        /// </summary>
+        private void ClearFormat_Click(object sender, RoutedEventArgs e)
+        {
+            ClearFormatting(11.0f, Microsoft.UI.Text.FontWeights.Normal, 0.0f);
+
+            forceDirty = true;
+            GetIsDirty();
         }
 
         #region Helper Utilities
-
         /// <summary>
-        /// Reads the contents of the app local folder and repopulates the ListBox showing saved notes.
-        /// Existing ListBox items are cleared first to ensure a current view.
+        /// Enumerates items in the application's local folder and repopulates the ListBox of saved notes.
+        /// Preserves the previously selected item when possible.
         /// </summary>
         private async void RefreshTasksList()
         {
@@ -217,124 +295,27 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// Reads a JSON file and deserializes it into a NoteFile instance.
-        /// </summary>
-        /// <param name="file">The StorageFile to read.</param>
-        /// <returns>The NoteFile or null on failure.</returns>
-        private async Task<NoteFile?> LoadEntry(StorageFile file)
-        {
-            string json = await FileIO.ReadTextAsync(file);
-            return JsonSerializer.Deserialize<NoteFile>(json);
-        }
-
-        /// <summary>
-        /// Serializes the current NoteFile model and writes it to disk.
-        /// If no file is associated or the title changed, a new "{title}.json" file is created/replaced.
+        /// Reads the editor RTF, cleans it, and writes or replaces a note JSON file named "{title}.json".
+        /// Updates UI state to reflect the saved content.
         /// </summary>
         private async void SaveEntry()
         {
-            if (string.IsNullOrEmpty(FileTitle.Text))
-                return;
-
             NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var content);
-            content = CleanFile(content);
+            content = DocumentUtils.CleanText(content);
 
-            var fileName = $"{FileTitle.Text}.json";
-            var saveFile = await FindFile(fileName);
-
-            if (NoteFile == null)
-            {
-                NoteFile = new NoteFile
-                {
-                    FileTitle = FileTitle.Text,
-                    DateCreated = DateTime.Now,
-                    FileContent = content
-                };
-            }
-            else
-            {
-                NoteFile.FileTitle = FileTitle.Text;
-                NoteFile.FileContent = content;
-            }
-
-            if (NoteFile.FileTitle != fileName || saveFile == null)
-            {
-                saveFile = await storageFolder.CreateFileAsync(fileName,
-                                 CreationCollisionOption.ReplaceExisting);
-            }
-
-            var json = JsonSerializer.Serialize(NoteFile);
-            await FileIO.WriteTextAsync(saveFile, json);
+            await DocumentUtils.SaveNoteFile(FileTitle.Text, content, storageFolder, NoteFile);
 
             IsDirty = false;
+            forceDirty = false;
             IsEditingExistingNote = true;
 
             RepaintAppElements();
             RefreshTasksList();
         }
 
-        private async Task DeleteEntry(StorageFile markedFile)
-        {
-            if (markedFile == null)
-                return;
-
-            await markedFile.DeleteAsync();
-        }
-
-        private void SetTextCache()
-        {
-            if (NoteFile == null)
-            {
-                return;
-            }
-
-            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.None, out var content);
-            if (string.IsNullOrEmpty(content))
-            {
-                return;
-            }
-
-            content = CleanFile(content);
-
-            if (cachedText == content)
-            {
-                return;
-            }
-
-            cachedText = content;
-        }
-
-        private bool IsTextCached()
-        {
-            if (NoteFile == null)
-            {
-                return false;
-            }
-
-            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.None, out var content);
-            if (string.IsNullOrEmpty(content))
-            {
-                return false;
-            }
-
-            content = CleanFile(content);
-
-            if (cachedText == content)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        private async Task<StorageFile?> FindFile(string fileName)
-        {
-            var entry = await storageFolder.TryGetItemAsync(fileName) as StorageFile;
-            return entry;
-        }
-
         /// <summary>
-        /// Copies values from the loaded NoteFile into UI elements (title, date, editor).
+        /// Writes values from the loaded NoteFile into the UI (title, created date and editor content).
+        /// Updates the cached hash to reflect the loaded content.
         /// </summary>
         private void RepaintAppElements()
         {
@@ -350,19 +331,48 @@ namespace NoteTask
             var content = NoteFile.FileContent;
             NoteEditor.Document.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, content);
 
-            SetTextCache();
-            CheckIsDirty();
+            var hash = NoteFile.FileHash;
+
+            if (string.IsNullOrEmpty(hash) == false)
+            {
+                CachedHash.Text = $"Hash: {NoteFile.FileHash}";
+            }
+
+            GetIsDirty();
         }
 
         /// <summary>
-        /// Clears the editor UI and resets internal state to prepare for a new note.
+        /// Reads the current plain text from the editor, cleans it and computes a hash.
+        /// Returns true if the hash matches the cached value (no change), false otherwise.
+        /// Updates the cached hash when different.
+        /// </summary>
+        private bool GetTextCache()
+        {
+            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var content);
+            if (string.IsNullOrEmpty(content))
+                return false;
+
+            var context = DocumentUtils.CleanText(content);
+            var hash = DocumentUtils.GetHash(context);
+            if (string.IsNullOrEmpty(hash))
+                return false;
+
+            DetectedHash.Text = $"Detected Hash: {hash}";
+
+            if (NoteFile?.FileHash == hash)
+                return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Resets the editor UI and internal state to prepare for composing a new note.
+        /// Clears selection, cached hash and sets state to not editing an existing file.
         /// </summary>
         private void ClearDocument()
         {
             NoteFile = null;
             NoteList.SelectedItem = null;
-
-            cachedText = string.Empty;
 
             NoteEditor.TextDocument.SetText(Microsoft.UI.Text.TextSetOptions.None, string.Empty);
             FileTitle.Text = string.Empty;
@@ -372,94 +382,26 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// Cleans RTF content before saving: trims trailing CR/LF and common trailing RTF controls
-        /// that represent empty paragraphs or line breaks immediately before the final brace.
+        /// Determines whether the editor content differs from the last saved content and updates IsDirty.
+        /// Respects the isLoading flag to avoid treating programmatic SetText as user edits.
         /// </summary>
-        private string CleanFile(string entry)
+        private void GetIsDirty()
         {
-            if (string.IsNullOrEmpty(entry))
-                return entry;
-
-            entry = entry.TrimEnd('\r', '\n');
-
-            if (entry.StartsWith("{\\rtf", StringComparison.OrdinalIgnoreCase))
+            if (forceDirty)
             {
-                var lastBrace = entry.LastIndexOf('}');
-
-                if (lastBrace <= 0)
-                    return entry;
-
-                var i = lastBrace - 1;
-
-                while (i >= 0)
-                {
-                    if (char.IsWhiteSpace(entry[i]))
-                    {
-                        i--;
-                        continue;
-                    }
-
-                    var removed = false;
-
-                    if (i >= 3 && entry[i - 3] == '\\'
-                        && entry.Substring(i - 3, 4).Equals("\\par", StringComparison.Ordinal))
-                    {
-                        i -= 4;
-                        removed = true;
-                    }
-                    else if (i >= 4 && entry[i - 4] == '\\'
-                            && entry.Substring(i - 4, 5).Equals("\\line", StringComparison.Ordinal))
-                    {
-                        i -= 5;
-                        removed = true;
-                    }
-                    else if (i >= 3 && entry[i - 3] == '\\'
-                            && entry.Substring(i - 3, 4).Equals("\\tab", StringComparison.Ordinal))
-                    {
-                        i -= 4;
-                        removed = true;
-                    }
-                    else if (i >= 4 && entry[i - 4] == '\\'
-                            && entry.Substring(i - 4, 5).Equals("\\pard", StringComparison.Ordinal))
-                    {
-                        i -= 5;
-                        removed = true;
-                    }
-
-                    if (removed == false)
-                        break;
-                }
-
-                if (i != lastBrace - 1)
-                {
-                    string suffix = entry.Substring(lastBrace);
-                    return entry.Substring(0, i + 1) + suffix;
-                }
-            }
-
-            return entry;
-        }
-
-        /// <summary>
-        /// Compares the current editor text to the cached saved text to determine IsDirty.
-        /// Protects against detecting changes while a document is being programmatically loaded.
-        /// </summary>
-        private void CheckIsDirty()
-        {
-            if (isLoading)
-            {
-                // Suppress the first change notification after a programmatic load.
-                isLoading = false;
+                IsDirty = true;
                 return;
             }
 
-            if (NoteFile == null || string.IsNullOrEmpty(NoteFile.FileContent))
+            if (isLoading)
             {
+                // Ignore the first TextChanged raised while loading content programmatically.
+                isLoading = false;
                 IsDirty = false;
                 return;
             }
 
-            if (IsTextCached())
+            if (NoteFile == null || string.IsNullOrEmpty(NoteFile.FileContent) || GetTextCache())
             {
                 IsDirty = false;
                 return;
@@ -469,12 +411,59 @@ namespace NoteTask
         }
 
         /// <summary>
-        /// Raises PropertyChanged for data bindings.
+        /// Applies a neutral formatting to the current selection: font size, weight, color, normal style, no strikethrough,
+        /// resets list type and indents and sets paragraph spacing.
         /// </summary>
-        /// <param name="name">The property name (automatically provided by CallerMemberName).</param>
-        public void OnPropertyChanged([CallerMemberName] string? name = null) =>
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        private void ClearFormatting(float fontSize, Windows.UI.Text.FontWeight fontWeight, float spaceBefore)
+        {
+            var themeColor = (Windows.UI.Color)Application.Current.Resources["TextFillColorPrimary"];
+            var selection = NoteEditor.Document.Selection;
 
+            var charFormat = selection.CharacterFormat;
+            charFormat.Size = fontSize;
+            charFormat.Weight = fontWeight.Weight;
+            charFormat.ForegroundColor = themeColor;
+            charFormat.FontStyle = Windows.UI.Text.FontStyle.Normal;
+            charFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+            charFormat.Name = "Segoe UI Variable Text";
+
+            var paragraphFormat = selection.ParagraphFormat;
+            paragraphFormat.SpaceBefore = spaceBefore;
+            paragraphFormat.SpaceAfter = spaceBefore / 2;
+            paragraphFormat.ListType = Microsoft.UI.Text.MarkerType.None;
+            paragraphFormat.SetIndents(0.0f, 0.0f, 0.0f);
+        }
+
+        /// <summary>
+        /// Applies heading-style character and paragraph formatting (size, weight and spacing) to the current selection.
+        /// </summary>
+        private void ApplyHeadingStyle(float fontSize, Windows.UI.Text.FontWeight fontWeight, float spaceBefore)
+        {
+            var selection = NoteEditor.Document.Selection;
+
+            var charFormat = selection.CharacterFormat;
+            charFormat.Size = fontSize;
+            charFormat.Weight = fontWeight.Weight;
+
+            var paragraphFormat = selection.ParagraphFormat;
+            paragraphFormat.SpaceBefore = spaceBefore;
+            paragraphFormat.SpaceAfter = spaceBefore / 2;
+
+            selection.CharacterFormat = charFormat;
+            selection.ParagraphFormat = paragraphFormat;
+        }
+
+        /// <summary>
+        /// Raises PropertyChanged to notify bindings when a property value changes.
+        /// </summary>
+        /// <param name="name">Name of the changed property (automatically provided).</param>
+        public void OnPropertyChanged([CallerMemberName] string? name = null)
+        {
+            if (PropertyChanged == null)
+                return;
+
+            PropertyChanged.Invoke(this, new PropertyChangedEventArgs(name));
+        }
         #endregion
     }
 }

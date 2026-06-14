@@ -19,17 +19,23 @@
             <RowDefinition Height="*" MinHeight="300" MaxHeight="600"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="200" MaxWidth="700"/> <!-- Text Editor -->
-            <ColumnDefinition Width="*" MaxWidth="300"/> <!-- File List -->
+            <ColumnDefinition Width="*" MinWidth="200" MaxWidth="700"/>
+            <!-- Text Editor -->
+            <ColumnDefinition Width="*" MaxWidth="300"/>
+            <!-- File List -->
         </Grid.ColumnDefinitions>
 
         <!-- Note Editor -->
         <Grid Grid.Row="0" Grid.Column="0" Padding="5" RowSpacing="8">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/> <!-- Title -->
-                <RowDefinition Height="*"/>    <!-- Editor (fills remaining space) -->
-                <RowDefinition Height="Auto"/> <!-- File information -->
-                <RowDefinition Height="Auto"/> <!-- Action buttons -->
+                <RowDefinition Height="Auto"/>
+                <!-- Title -->
+                <RowDefinition Height="*"/>
+                <!-- Editor (fills remaining space) -->
+                <RowDefinition Height="Auto"/>
+                <!-- File information -->
+                <RowDefinition Height="Auto"/>
+                <!-- Action buttons -->
             </Grid.RowDefinitions>
 
             <!-- File Title -->
@@ -41,34 +47,76 @@
                      ScrollViewer.VerticalScrollBarVisibility="Auto"/>
 
             <!-- Note Editor -->
-            <RichEditBox x:Name="NoteEditor"
-                         Grid.Row="1"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"
+            <RichEditBox x:Name="NoteEditor" Grid.Row="1"
+                         AcceptsReturn="True" TextWrapping="Wrap"
                          PlaceholderText="Enter a note."
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
-                         MinHeight="260"
-                         VerticalAlignment="Stretch"
-                         TextChanged="NoteEditor_TextChanged"/>
+                         MinHeight="260" VerticalAlignment="Stretch"
+                         TextChanged="NoteEditor_TextChanged">
+                <RichEditBox.ContextFlyout>
+                    <MenuFlyout>
+                        <!-- Formatting Menu -->
+                        <MenuFlyoutSubItem Text="Formatting">
+                            <MenuFlyoutSubItem.Icon>
+                                <FontIcon Glyph="&#xE712;"/>
+                            </MenuFlyoutSubItem.Icon>
+
+                            <MenuFlyoutItem Text="Clear Formatting" Click="ClearFormat_Click"/>
+                            <MenuFlyoutItem Text="Heading 1" Click="FormatHeader1_Click" FontWeight="Bold" FontSize="15"/>
+                            <MenuFlyoutItem Text="Heading 2" Click="FormatHeader2_Click" FontWeight="Bold" FontSize="13"/>
+                            <MenuFlyoutItem Text="Body" Click="FormatBody_Click" FontSize="11"/>
+                        </MenuFlyoutSubItem>
+
+                        <!-- Bullets -->
+                        <MenuFlyoutItem Text="Bullet Points" Click="ToggleBullets_Click">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE7C8;"/>
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+
+                        <!-- Strikethrough -->
+                        <MenuFlyoutItem Text="Strikethrough" Click="ToggleStrikethrough_Click">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE921;"/>
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </RichEditBox.ContextFlyout>
+            </RichEditBox>
 
             <!-- File Information -->
-            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                <StackPanel Orientation="Horizontal"
-                            VerticalAlignment="Top"
-                            HorizontalAlignment="Right"
-                            Margin="10"
-                            Visibility="{Binding IsEditingExistingNote, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <TextBlock x:Name="DateCreated" Text="YYYY/MM/DD" FontSize="10" Foreground="Gray" Margin="0,0,5,0"/>
+            <Grid Grid.Row="2" HorizontalAlignment="Stretch" Margin="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left side: existing-note info (stays left) -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5">
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Top"
+                                HorizontalAlignment="Right"
+                                Margin="5"
+                                Visibility="{Binding IsEditingExistingNote, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel Orientation="Vertical"
+                                    HorizontalAlignment="Right"
+                                    Grid.Column="0">
+                            <TextBlock x:Name="DateCreated" Text="YYYY/MM/DD" FontSize="10" Foreground="Gray" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="CachedHash" Text="####" FontSize="10" Foreground="Gray" Margin="0, 0, 5, 0"/>
+                            <TextBlock x:Name="DetectedHash" Text="####" FontSize="10" Foreground="Gray" Margin="0, 0, 5, 0"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
 
-                <StackPanel x:Name="UnsavedChangesPanel" Orientation="Horizontal"
+                <!-- Right side: Unsaved changes forced to the far right -->
+                <StackPanel x:Name="UnsavedChangesPanel" Grid.Column="1" Orientation="Horizontal"
                             VerticalAlignment="Top" HorizontalAlignment="Right"
-                            Margin="10"
+                            Margin="5"
                             Visibility="{Binding IsDirty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <TextBlock Text="Unsaved Changes" FontSize="10" Foreground="Gray" Margin="0,0,5,0"/>
                     <Ellipse Width="8" Height="8" Fill="Orange" />
                 </StackPanel>
-            </StackPanel>
+            </Grid>
 
             <!-- Action Buttons -->
             <StackPanel Grid.Row="3" Orientation="Horizontal"
@@ -85,8 +133,10 @@
         <!-- Saved Notes -->
         <Grid Grid.Row="0" Grid.Column="1" Padding="5" RowSpacing="8">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/> <!-- Title -->
-                <RowDefinition Height="*"/>    <!-- List (fills remaining space) -->
+                <RowDefinition Height="Auto"/>
+                <!-- Title -->
+                <RowDefinition Height="*"/>
+                <!-- List (fills remaining space) -->
             </Grid.RowDefinitions>
 
             <!-- Title -->
