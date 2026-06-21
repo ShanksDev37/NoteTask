@@ -125,6 +125,7 @@
                 <Button Content="Save" Click="SaveButton_Click"
                         Style="{StaticResource AccentButtonStyle}"
                         MinWidth="100"/>
+                <!-- Content="Load" Click="LoadButton_Click"/> -->
                 <Button Content="New" Click="NewButton_Click"/>
                 <Button Content="Delete" Click="DeleteButton_Click"/>
             </StackPanel>

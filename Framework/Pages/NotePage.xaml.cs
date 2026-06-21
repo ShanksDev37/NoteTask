@@ -5,6 +5,8 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Windows.Storage;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
 
 namespace NoteTask
 {
@@ -64,7 +66,7 @@ namespace NoteTask
         public event PropertyChangedEventHandler? PropertyChanged;
 
         // App local folder where note JSON files are stored and enumerated.
-        private readonly StorageFolder storageFolder = ApplicationData.Current.LocalFolder;
+        private StorageFolder storageFolder = ApplicationData.Current.LocalFolder;
 
         // The NoteFile model currently loaded into the editor (null when creating a new note).
         private NoteFile? NoteFile = null;
@@ -97,6 +99,29 @@ namespace NoteTask
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             SaveEntry();
+        }
+
+        private async void LoadButton_Click(object sender, RoutedEventArgs e)
+        {
+            var folderPicker = new FolderPicker();
+            folderPicker.FileTypeFilter.Add("*");
+            folderPicker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
+
+            var hWindow = WindowNative.GetWindowHandle(this);
+            InitializeWithWindow.Initialize(folderPicker, hWindow);
+
+            var selectedFolder = await folderPicker.PickSingleFolderAsync();
+            if (selectedFolder != null)
+            {
+                storageFolder = selectedFolder;
+            }
+            else
+            {
+                storageFolder = ApplicationData.Current.LocalFolder;
+            }
+
+
+            RefreshTasksList();
         }
 
         /// <summary>
