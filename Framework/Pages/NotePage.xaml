@@ -16,10 +16,10 @@
 
     <Grid Padding="5" RowSpacing="8">
         <Grid.RowDefinitions>
-            <RowDefinition Height="*" MinHeight="300" MaxHeight="600"/>
+            <RowDefinition Height="*" MinHeight="300" MaxHeight="2160"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="200" MaxWidth="700"/>
+            <ColumnDefinition Width="*" MinWidth="200" MaxWidth="3840"/>
             <!-- Text Editor -->
             <ColumnDefinition Width="*" MaxWidth="300"/>
             <!-- File List -->

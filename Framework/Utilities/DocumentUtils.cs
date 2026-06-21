@@ -42,12 +42,12 @@ namespace NoteTask.Utils
         /// <see cref="CreationCollisionOption.ReplaceExisting"/>.
         /// The saved file contents are the JSON serialization of the <see cref="NoteFile"/>.
         /// </remarks>
-        public static async Task SaveNoteFile(string title, string content, StorageFolder saveLocation, NoteFile? file = null)
+        public static async Task SaveNoteFile(string title, string content, string hashableContent, StorageFolder saveLocation, NoteFile? file = null)
         {
             if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(content))
                 return;
 
-            var hash = GetHash(content);
+            var hash = GetHash(hashableContent);
             var saveFile = await FindNoteFile($"{title}.json", saveLocation);
 
             if (file == null)

@@ -290,6 +290,7 @@ namespace NoteTask
                 if (file.Name == selectedItem.Name)
                 {
                     NoteList.SelectedItem = file;
+                    NoteList.ScrollIntoView(file);
                 }
             }
         }
@@ -303,7 +304,8 @@ namespace NoteTask
             NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var content);
             content = DocumentUtils.CleanText(content);
 
-            await DocumentUtils.SaveNoteFile(FileTitle.Text, content, storageFolder, NoteFile);
+            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.None, out var hashableContent);
+            await DocumentUtils.SaveNoteFile(FileTitle.Text, content, hashableContent, storageFolder, NoteFile);
 
             IsDirty = false;
             forceDirty = false;
@@ -348,12 +350,11 @@ namespace NoteTask
         /// </summary>
         private bool GetTextCache()
         {
-            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var content);
+            NoteEditor.TextDocument.GetText(Microsoft.UI.Text.TextGetOptions.None, out var content);
             if (string.IsNullOrEmpty(content))
                 return false;
 
-            var context = DocumentUtils.CleanText(content);
-            var hash = DocumentUtils.GetHash(context);
+            var hash = DocumentUtils.GetHash(content);
             if (string.IsNullOrEmpty(hash))
                 return false;
 
